@@ -1335,7 +1335,7 @@ function upsertCustomerRecord(name, phone, location = "", notes = "") {
   if (!cleanName || !cleanPhone) return null;
 
   let existing = state.customers.find(
-    c => c.phone.replace(/\s+/g, "") === cleanPhone.replace(/\s+/g, "")
+    c => String(c.phone || "").replace(/\s+/g, "") === cleanPhone.replace(/\s+/g, "")
   );
   if (existing) {
     existing.name = cleanName;
@@ -2600,6 +2600,24 @@ function pushFullSnapshotToSheets(notify = true) {
     .catch(() => { if (notify) showToast("Sync error — check Web App URL."); });
 }
 
+function sheetText(v) { return v === undefined || v === null ? "" : String(v).trim(); }
+
+function sheetDate(v) {
+  const raw = sheetText(v);
+  if (!raw) return TODAY;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return raw.split("T")[0];
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function normalizeSheetPhone(v) {
+  let t = sheetText(v);
+  // Google Sheets drops the leading zero from numeric phone numbers
+  if (/^\d{9}$/.test(t)) t = "0" + t;
+  return t;
+}
+
 function fetchFromGoogleSheets(notify = false) {
   if (!state.sheetsUrl) {
     if (notify) showToast("Set Google Sheets Web App URL first.");
@@ -2618,13 +2636,44 @@ function fetchFromGoogleSheets(notify = false) {
         }));
       }
       if (data.users && data.users.length) state.users = normalizeUsers(data.users);
-      if (data.customers && data.customers.length) state.customers = data.customers;
+      if (data.customers && data.customers.length) {
+        state.customers = data.customers.map(c => ({
+          id: sheetText(c.id) || ("C-" + Math.random().toString(36).slice(2)),
+          name: sheetText(c.name),
+          phone: normalizeSheetPhone(c.phone),
+          location: sheetText(c.location),
+          notes: sheetText(c.notes),
+          createdAt: sheetDate(c.createdAt)
+        })).filter(c => c.name || c.phone);
+      }
       if (data.payments && data.payments.length) {
-        state.payments = data.payments.map(p => ({ ...p, amount: Number(p.amount) || 0 }));
+        state.payments = data.payments.map(p => ({
+          ...p,
+          id: sheetText(p.id),
+          saleId: sheetText(p.saleId),
+          date: sheetDate(p.date),
+          customer: sheetText(p.customer),
+          productName: sheetText(p.productName),
+          method: sheetText(p.method),
+          staffUsername: sheetText(p.staffUsername),
+          staffName: sheetText(p.staffName),
+          amount: Number(p.amount) || 0
+        }));
       }
       if (data.ledger && data.ledger.length) {
         state.ledger = data.ledger.map(r => ({
           ...r,
+          id: sheetText(r.id),
+          date: sheetDate(r.date),
+          productId: sheetText(r.productId),
+          productName: sheetText(r.productName),
+          type: sheetText(r.type),
+          paymentMethod: sheetText(r.paymentMethod),
+          expDescr: sheetText(r.expDescr),
+          customer: sheetText(r.customer),
+          customerPhone: normalizeSheetPhone(r.customerPhone),
+          staffUsername: sheetText(r.staffUsername),
+          staffName: sheetText(r.staffName),
           opeStock: Number(r.opeStock) || 0,
           addStock: Number(r.addStock) || 0,
           qtySold: Number(r.qtySold) || 0,
