@@ -1047,11 +1047,45 @@ function fillLogin(u, p) {
   document.getElementById("loginPass").value = p;
 }
 
-document.getElementById("loginForm").addEventListener("submit", function(e) {
+function normalizeUsers(list) {
+  return (list || []).map(u => ({
+    id: String(u.id || ("u-" + Math.random().toString(36).slice(2))),
+    fullName: String(u.fullName || u.username || "").trim(),
+    username: String(u.username || "").trim(),
+    password: String(u.password === undefined || u.password === null ? "" : u.password).trim(),
+    role: String(u.role || "sales").trim().toLowerCase()
+  })).filter(u => u.username);
+}
+
+function findUser(u, p) {
+  return state.users.find(x =>
+    String(x.username || "").trim().toLowerCase() === u &&
+    String(x.password === undefined || x.password === null ? "" : x.password).trim() === p
+  );
+}
+
+async function refreshUsersFromSheets() {
+  if (!state.sheetsUrl) return;
+  try {
+    const r = await fetch(state.sheetsUrl);
+    const data = await r.json();
+    if (data.users && data.users.length) {
+      state.users = normalizeUsers(data.users);
+      saveState();
+    }
+  } catch (err) {}
+}
+
+document.getElementById("loginForm").addEventListener("submit", async function(e) {
   e.preventDefault();
   const u = document.getElementById("loginUser").value.trim().toLowerCase();
-  const p = document.getElementById("loginPass").value;
-  const found = state.users.find(x => x.username.toLowerCase() === u && x.password === p);
+  const p = document.getElementById("loginPass").value.trim();
+  let found = findUser(u, p);
+  if (!found && state.sheetsUrl) {
+    showToast("Checking Google Sheets for latest users...");
+    await refreshUsersFromSheets();
+    found = findUser(u, p);
+  }
   if (!found) {
     showToast("Invalid username or password.");
     return;
@@ -2583,7 +2617,7 @@ function fetchFromGoogleSheets(notify = false) {
           stock: Number(p.stock) || 0
         }));
       }
-      if (data.users && data.users.length) state.users = data.users;
+      if (data.users && data.users.length) state.users = normalizeUsers(data.users);
       if (data.customers && data.customers.length) state.customers = data.customers;
       if (data.payments && data.payments.length) {
         state.payments = data.payments.map(p => ({ ...p, amount: Number(p.amount) || 0 }));
@@ -2617,6 +2651,9 @@ function fetchFromGoogleSheets(notify = false) {
       if (notify) showToast("Could not fetch from Google Sheets. Check permissions.");
     });
 }
+
+// Pull latest users from Google Sheets as soon as the page opens
+refreshUsersFromSheets();
 
 // PWA: SERVICE WORKER REGISTRATION
 if ("serviceWorker" in navigator) {
