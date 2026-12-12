@@ -432,7 +432,7 @@
               </div>
               <div class="form-group">
                 <label>Unit Price (Manual TZS)</label>
-                <input type="number" id="salePrice" min="0" step="100" oninput="calcSaleTotal()" required>
+                <input type="number" id="salePrice" min="0" step="any" oninput="calcSaleTotal()" required>
               </div>
               <div class="form-group">
                 <label>Total Sale Amount</label>
@@ -453,7 +453,7 @@
 
             <div class="form-group" id="paidAmountGroup">
               <label>Amount Collected Now (Manual TZS)</label>
-              <input type="number" id="salePaidAmount" min="0" step="100" placeholder="Leave blank if full amount paid">
+              <input type="number" id="salePaidAmount" min="0" step="any" placeholder="Leave blank if full amount paid">
               <small style="color:var(--muted); font-size:11px;">Any unpaid remainder becomes Credit automatically.</small>
             </div>
 
@@ -638,7 +638,7 @@
               </div>
               <div class="form-group">
                 <label>Default Unit Price (TZS)</label>
-                <input type="number" id="newProdPrice" min="0" step="100" placeholder="e.g. 5000" required>
+                <input type="number" id="newProdPrice" min="0" step="any" placeholder="e.g. 5000" required>
               </div>
               <div class="form-group">
                 <label>Initial Opening Stock</label>
@@ -710,7 +710,7 @@
               </div>
               <div class="form-group">
                 <label>Expense Amount (TZS)</label>
-                <input type="number" id="expAmount" min="1" step="100" placeholder="e.g. 25000" required>
+                <input type="number" id="expAmount" min="1" step="any" placeholder="e.g. 25000" required>
               </div>
             </div>
             <div class="form-group">
@@ -880,7 +880,7 @@
     </div>
     <div class="form-group">
       <label>Amount Collected Now (Manual TZS)</label>
-      <input type="number" id="modalPayAmount" min="1" step="100" required>
+      <input type="number" id="modalPayAmount" min="1" step="any" required>
     </div>
     <div class="form-group">
       <label>Collection Method</label>
@@ -928,13 +928,13 @@
       </div>
       <div class="form-group">
         <label>Correct Unit Price (TZS)</label>
-        <input type="number" id="editSalePrice" min="0" step="100" required>
+        <input type="number" id="editSalePrice" min="0" step="any" required>
       </div>
     </div>
     <div class="grid-2" style="gap:10px;">
       <div class="form-group">
         <label>Correct Paid Amount (TZS)</label>
-        <input type="number" id="editSalePaid" min="0" step="100" required>
+        <input type="number" id="editSalePaid" min="0" step="any" required>
       </div>
       <div class="form-group">
         <label>Payment Method</label>
@@ -1900,7 +1900,7 @@ function renderStockView() {
     <tr>
       <td><strong>${p.name}</strong></td>
       <td>
-        <input type="number" value="${p.defaultPrice}" step="100" style="width:130px; padding:6px 10px;" onchange="updateProductPrice('${p.id}', this.value)">
+        <input type="number" value="${p.defaultPrice}" step="any" style="width:130px; padding:6px 10px;" onchange="updateProductPrice('${p.id}', this.value)">
       </td>
       <td><span class="badge ${p.stock > 10 ? 'badge-ok' : 'badge-low'}">${p.stock} units</span></td>
       <td>${fmt(p.stock * p.defaultPrice)} TZS</td>
