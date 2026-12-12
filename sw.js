@@ -1,32 +1,27 @@
 const CACHE = "lfg-erp-v2";
-const SHELL = ["./", "./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png"];
-
+const CDN = [
+  "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"
+];
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c =>
+    Promise.all(["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png",...CDN]
+      .map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
-
 self.addEventListener("activate", e => {
-  e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))
+    .then(() => self.clients.claim()));
 });
-
 self.addEventListener("fetch", e => {
-  const req = e.request;
-  if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  // Never cache Google Sheets / Apps Script live data
-  if (url.hostname.includes("script.google.com") || url.hostname.includes("googleusercontent.com")) return;
-
-  // Network-first, fall back to cache (works offline)
-  e.respondWith(
-    fetch(req).then(res => {
-      if (res && res.status === 200) {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(req, copy));
-      }
-      return res;
-    }).catch(() => caches.match(req).then(r => r || caches.match("./index.html")))
-  );
+  const r = e.request, url = new URL(r.url);
+  if (r.method !== "GET") return;                       // Google Sheets POSTs pass through
+  const ours = url.origin === location.origin || url.hostname === "cdnjs.cloudflare.com";
+  if (!ours) return;                                    // Apps Script / Sheets never cached
+  if (r.mode === "navigate") {                          // newest app when online, cached when offline
+    e.respondWith(fetch(r).then(res => { caches.open(CACHE).then(c => c.put("index.html", res.clone())); return res; })
+      .catch(() => caches.match("index.html")));
+    return;
+  }
+  e.respondWith(caches.match(r).then(hit => hit || fetch(r).then(res => {
+    caches.open(CACHE).then(c => c.put(r, res.clone())); return res; })));
 });

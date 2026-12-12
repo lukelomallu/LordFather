@@ -3,14 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0f0c0a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Lordfather ERP">
-<link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
 <title>THE LORDFATHER GROUP — Stock, Sales, Customers, Expenses & P&L ERP</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
@@ -333,6 +332,12 @@
       </div>
       <button type="submit" class="btn btn-gold btn-block">Sign In to Portal</button>
     </form>
+    <div class="demo-creds">
+      <strong>Quick Fill Accounts:</strong><br>
+      &bull; Admin (Full Access): <span onclick="fillLogin('admin','admin123')">admin / admin123</span><br>
+      &bull; COO (Operations &amp; P&amp;L): <span onclick="fillLogin('coo','coo123')">coo / coo123</span><br>
+      &bull; Salesperson 1: <span onclick="fillLogin('sales1','sales123')">sales1 / sales123</span>
+    </div>
   </div>
 </div>
 
@@ -957,12 +962,12 @@ const LOGO_DATA_URI = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAAD7CAY
 document.getElementById("loginLogo").src = LOGO_DATA_URI;
 document.getElementById("sidebarLogo").src = LOGO_DATA_URI;
 
-const DEFAULT_SHEETS_URL = "https://script.google.com/macros/s/AKfycbzB3mQGrLzYdQ6Dp9026tu5yPHDa7qt55wsjT1vFLz9Dorzx3IjPAirgkNDHu2ulZMg/exec";
 const STORAGE_KEY = "lfg_wine_erp_v6";
-const TODAY = new Date().toISOString().split("T")[0];
+function localYMD(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+const TODAY = localYMD(new Date());
 
 const DEFAULT_STATE = {
-  sheetsUrl: DEFAULT_SHEETS_URL,
+  sheetsUrl: "",
   users: [
     { id: "u1", fullName: "System Administrator", username: "admin", password: "admin123", role: "admin" },
     { id: "u2", fullName: "Chief Operating Officer", username: "coo", password: "coo123", role: "coo" },
@@ -1015,7 +1020,6 @@ function loadState() {
       if (!parsed.payments) parsed.payments = [];
       if (!parsed.customers) parsed.customers = [];
       if (!parsed.changeRequests) parsed.changeRequests = [];
-      if (!parsed.sheetsUrl) parsed.sheetsUrl = DEFAULT_SHEETS_URL;
       return parsed;
     }
   } catch (e) {}
@@ -1047,45 +1051,11 @@ function fillLogin(u, p) {
   document.getElementById("loginPass").value = p;
 }
 
-function normalizeUsers(list) {
-  return (list || []).map(u => ({
-    id: String(u.id || ("u-" + Math.random().toString(36).slice(2))),
-    fullName: String(u.fullName || u.username || "").trim(),
-    username: String(u.username || "").trim(),
-    password: String(u.password === undefined || u.password === null ? "" : u.password).trim(),
-    role: String(u.role || "sales").trim().toLowerCase()
-  })).filter(u => u.username);
-}
-
-function findUser(u, p) {
-  return state.users.find(x =>
-    String(x.username || "").trim().toLowerCase() === u &&
-    String(x.password === undefined || x.password === null ? "" : x.password).trim() === p
-  );
-}
-
-async function refreshUsersFromSheets() {
-  if (!state.sheetsUrl) return;
-  try {
-    const r = await fetch(state.sheetsUrl);
-    const data = await r.json();
-    if (data.users && data.users.length) {
-      state.users = normalizeUsers(data.users);
-      saveState();
-    }
-  } catch (err) {}
-}
-
-document.getElementById("loginForm").addEventListener("submit", async function(e) {
+document.getElementById("loginForm").addEventListener("submit", function(e) {
   e.preventDefault();
   const u = document.getElementById("loginUser").value.trim().toLowerCase();
-  const p = document.getElementById("loginPass").value.trim();
-  let found = findUser(u, p);
-  if (!found && state.sheetsUrl) {
-    showToast("Checking Google Sheets for latest users...");
-    await refreshUsersFromSheets();
-    found = findUser(u, p);
-  }
+  const p = document.getElementById("loginPass").value;
+  const found = state.users.find(x => x.username.toLowerCase() === u && x.password === p);
   if (!found) {
     showToast("Invalid username or password.");
     return;
@@ -1335,7 +1305,7 @@ function upsertCustomerRecord(name, phone, location = "", notes = "") {
   if (!cleanName || !cleanPhone) return null;
 
   let existing = state.customers.find(
-    c => String(c.phone || "").replace(/\s+/g, "") === cleanPhone.replace(/\s+/g, "")
+    c => c.phone.replace(/\s+/g, "") === cleanPhone.replace(/\s+/g, "")
   );
   if (existing) {
     existing.name = cleanName;
@@ -1681,6 +1651,8 @@ function openAdminEditModal(saleId, reqId = "") {
   document.getElementById("editSalePrice").value = sale.unitPrice;
   document.getElementById("editSalePaid").value = sale.paidAmount;
   document.getElementById("editSaleCustomer").value = sale.customer || "";
+  const pm = String(sale.paymentMethod || "");
+  document.getElementById("editSaleMethod").value = pm.includes("Lipa") ? "Lipa Namba" : pm.includes("Bank") ? "Bank" : pm.includes("Cash") ? "Cash" : "Credit";
   document.getElementById("adminEditSaleModal").classList.remove("hidden");
 }
 
@@ -1721,6 +1693,22 @@ function saveAdminSaleCorrection() {
   sale.bank = newMethod === "Bank" ? newPaid : 0;
   sale.paymentMethod = newPaid > 0 ? (newCredit > 0 ? `${newMethod} + Credit` : newMethod) : "Credit";
   sale.balance = newTotal;
+
+  // keep payments log equal to the corrected paid amount
+  const salePays = state.payments.filter(p => p.saleId === sale.id);
+  let paySum = salePays.reduce((s, p) => s + Number(p.amount || 0), 0);
+  if (newPaid > paySum) {
+    state.payments.push({ id: "PAY-" + Date.now(), saleId: sale.id, date: TODAY, customer: newCustomer,
+      productName: sale.productName, amount: newPaid - paySum, method: newMethod === "Credit" ? "Cash" : newMethod,
+      staffUsername: currentUser.username, staffName: currentUser.fullName });
+  } else {
+    for (let i = salePays.length - 1; i >= 0 && paySum > newPaid; i--) {
+      const cut = Math.min(Number(salePays[i].amount), paySum - newPaid);
+      salePays[i].amount = Number(salePays[i].amount) - cut; paySum -= cut;
+    }
+    state.payments = state.payments.filter(p => Number(p.amount) > 0);
+  }
+  state.payments.filter(p => p.saleId === sale.id).forEach(p => { p.customer = newCustomer; });
 
   if (reqId) {
     const req = state.changeRequests.find(r => r.id === reqId);
@@ -2420,101 +2408,169 @@ function exportSalespersonPdf() {
 }
 
 // GOOGLE SHEETS SYNC ENGINE (Syncs SALES, EXPENSES, USERS, CUSTOMERS, PAYMENTS_LOG & MASTER_LEDGER)
-const APPS_SCRIPT_TEMPLATE = `function doGet(e) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const readTab = (name) => {
-    const sh = ss.getSheetByName(name);
-    if (!sh) return [];
-    const vals = sh.getDataRange().getValues();
-    if (vals.length < 2) return [];
-    const headers = vals[0];
-    return vals.slice(1).map(r => {
-      let obj = {};
-      headers.forEach((h, i) => obj[h] = r[i]);
-      return obj;
+const APPS_SCRIPT_TEMPLATE = `// THE LORDFATHER GROUP ERP - Google Apps Script backend (fixed)
+// One fixed column layout per tab, upsert by id (no duplicates), text-safe dates/phones, locking.
+var TZ = "Africa/Dar_es_Salaam";
+var NUM = {defaultPrice:1,stock:1,opeStock:1,addStock:1,qtySold:1,closStock:1,unitPrice:1,totalSales:1,paidAmount:1,creditBalance:1,cashPaid:1,lipaPaid:1,bank:1,expAmount:1,balance:1,amount:1};
+var DATECOL = {date:1,createdAt:1};
+var H = {
+  PRODUCTS: ["id","name","defaultPrice","stock"],
+  USERS: ["id","fullName","username","password","role"],
+  CUSTOMERS: ["id","name","phone","location","notes","createdAt"],
+  PAYMENTS_LOG: ["id","saleId","date","customer","productName","amount","method","staffUsername","staffName"],
+  CHANGE_REQUESTS: ["id","date","saleId","saleSnapshot","reason","staffUsername","staffName","status","adminNote"],
+  MASTER_LEDGER: ["id","date","productId","productName","type","opeStock","addStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","expDescr","expAmount","balance","customer","customerPhone","staffUsername","staffName"],
+  SALES: ["id","date","productName","opeStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","customer","customerPhone","staffUsername","staffName"],
+  EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"]
+};
+
+function fixPhone(v) {
+  var s = String(v === null || v === undefined ? "" : v).trim();
+  if (/^[67][0-9]{8}$/.test(s)) s = "0" + s;
+  return s;
+}
+
+function clean(h, v) {
+  if (v === undefined || v === null) return NUM[h] ? 0 : "";
+  if (NUM[h]) { var n = Number(v); return isNaN(n) ? 0 : n; }
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, "yyyy-MM-dd");
+  var s = String(v);
+  if (DATECOL[h] && s.length > 10 && s.indexOf("T") === 10) {
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) return Utilities.formatDate(d, TZ, "yyyy-MM-dd");
+  }
+  if (h === "phone" || h === "customerPhone") return fixPhone(s);
+  return s;
+}
+
+function safeName(n) {
+  var s = String(n);
+  ["[", "]", "*", "?", ":", "/"].forEach(function (c) { s = s.split(c).join("-"); });
+  return s.toUpperCase().slice(0, 60);
+}
+
+// Returns a tab with the exact expected header. A tab with an old/wrong layout is
+// renamed to NAME_OLD_<time> (kept as backup) and a fresh correct tab is created.
+function ensureTab(ss, name, headers) {
+  var sh = ss.getSheetByName(name);
+  var n = headers.length;
+  if (sh) {
+    var ok = sh.getLastColumn() === n && sh.getRange(1, 1, 1, n).getValues()[0].join("|") === headers.join("|");
+    if (!ok) {
+      if (sh.getLastRow() > 1) {
+        sh.setName((name + "_OLD_" + Utilities.formatDate(new Date(), TZ, "yyMMdd_HHmmss")).slice(0, 99));
+        sh = null;
+      } else { sh.clear(); }
+    }
+  }
+  if (!sh || sh.getLastRow() === 0) {
+    if (!sh) sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, n).setValues([headers]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+    headers.forEach(function (h, i) {
+      if (!NUM[h]) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat("@");
     });
-  };
+  }
+  return sh;
+}
+
+function writeTab(ss, name, headers, rows) {
+  var sh = ensureTab(ss, name, headers);
+  var last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, headers.length).clearContent();
+  if (!rows || !rows.length) return;
+  var body = rows.map(function (r) { return headers.map(function (h) { return clean(h, r[h]); }); });
+  sh.getRange(2, 1, body.length, headers.length).setValues(body);
+}
+
+function upsertRow(ss, name, headers, obj) {
+  var sh = ensureTab(ss, name, headers);
+  var row = headers.map(function (h) { return clean(h, obj[h]); });
+  var last = sh.getLastRow();
+  var target = last + 1;
+  if (last > 1) {
+    var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(obj.id)) { target = i + 2; break; }
+    }
+  }
+  sh.getRange(target, 1, 1, headers.length).setValues([row]);
+}
+
+function readTab(ss, name, headers) {
+  var sh = ensureTab(ss, name, headers);
+  var vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return [];
+  var out = [];
+  for (var r = 1; r < vals.length; r++) {
+    if (vals[r][0] === "" || vals[r][0] === null) continue;
+    var o = {};
+    headers.forEach(function (h, i) { o[h] = clean(h, vals[r][i]); });
+    out.push(o);
+  }
+  return out;
+}
+
+function doGet(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ledger = readTab(ss, "MASTER_LEDGER", H.MASTER_LEDGER).filter(function (r) { return String(r.id).indexOf("L-") === 0; });
   return ContentService.createTextOutput(JSON.stringify({
     status: "ok",
-    products: readTab("PRODUCTS"),
-    ledger: readTab("MASTER_LEDGER"),
-    payments: readTab("PAYMENTS_LOG"),
-    customers: readTab("CUSTOMERS"),
-    users: readTab("USERS")
+    products: readTab(ss, "PRODUCTS", H.PRODUCTS),
+    ledger: ledger,
+    payments: readTab(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG),
+    customers: readTab(ss, "CUSTOMERS", H.CUSTOMERS),
+    users: readTab(ss, "USERS", H.USERS),
+    changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS)
   })).setMimeType(ContentService.MimeType.JSON);
 }
 
 function doPost(e) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const payload = JSON.parse(e.postData.contents);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var p = JSON.parse(e.postData.contents);
 
-  if (payload.action === "append_entry" && payload.entry) {
-    const r = payload.entry;
-    appendLedgerRow(ss, "MASTER_LEDGER", r);
-    if (r.type === "SALE") {
-      appendLedgerRow(ss, "SALES", r);
-      if (r.productName) appendLedgerRow(ss, r.productName.toUpperCase(), r);
-    } else if (r.type === "EXPENSE") {
-      appendExpenseRow(ss, "EXPENSES", r);
+    if (p.action === "append_entry" && p.entry) {
+      var r = p.entry;
+      upsertRow(ss, "MASTER_LEDGER", H.MASTER_LEDGER, r);
+      if (r.type === "SALE") {
+        upsertRow(ss, "SALES", H.SALES, r);
+        if (r.productName) upsertRow(ss, safeName(r.productName), H.SALES, r);
+      } else if (r.type === "EXPENSE") {
+        upsertRow(ss, "EXPENSES", H.EXPENSES, r);
+      }
     }
-  }
+    if (p.action === "append_payment" && p.payment) upsertRow(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG, p.payment);
+    if (p.action === "append_customer" && p.customer) upsertRow(ss, "CUSTOMERS", H.CUSTOMERS, p.customer);
 
-  if (payload.action === "append_payment" && payload.payment) {
-    const p = payload.payment;
-    let sh = ss.getSheetByName("PAYMENTS_LOG");
-    const headers = ["id","saleId","date","customer","productName","amount","method","staffUsername","staffName"];
-    if (!sh) { sh = ss.insertSheet("PAYMENTS_LOG"); sh.appendRow(headers); }
-    sh.appendRow(headers.map(h => p[h] !== undefined ? p[h] : ""));
-  }
-
-  if (payload.action === "append_customer" && payload.customer) {
-    const c = payload.customer;
-    let sh = ss.getSheetByName("CUSTOMERS");
-    const headers = ["id","name","phone","location","notes","createdAt"];
-    if (!sh) { sh = ss.insertSheet("CUSTOMERS"); sh.appendRow(headers); }
-    sh.appendRow(headers.map(h => c[h] !== undefined ? c[h] : ""));
-  }
-
-  if (payload.action === "full_sync") {
-    if (payload.products) overwriteTab(ss, "PRODUCTS", ["id","name","defaultPrice","stock"], payload.products);
-    if (payload.users) overwriteTab(ss, "USERS", ["id","fullName","username","password","role"], payload.users);
-    if (payload.customers) overwriteTab(ss, "CUSTOMERS", ["id","name","phone","location","notes","createdAt"], payload.customers);
-    if (payload.payments) overwriteTab(ss, "PAYMENTS_LOG", ["id","saleId","date","customer","productName","amount","method","staffUsername","staffName"], payload.payments);
-    if (payload.ledger) {
-      overwriteTab(ss, "MASTER_LEDGER", ["id","date","productId","productName","type","opeStock","addStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","expDescr","expAmount","balance","customer","customerPhone","staffUsername","staffName"], payload.ledger);
-      const salesOnly = payload.ledger.filter(x => x.type === "SALE");
-      const expOnly = payload.ledger.filter(x => x.type === "EXPENSE");
-      overwriteTab(ss, "SALES", ["id","date","productName","opeStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","customer","customerPhone","staffName"], salesOnly);
-      overwriteTab(ss, "EXPENSES", ["id","date","productName","expDescr","expAmount","staffName"], expOnly);
+    if (p.action === "full_sync") {
+      if (p.products) writeTab(ss, "PRODUCTS", H.PRODUCTS, p.products);
+      if (p.users) writeTab(ss, "USERS", H.USERS, p.users);
+      if (p.customers) writeTab(ss, "CUSTOMERS", H.CUSTOMERS, p.customers);
+      if (p.payments) writeTab(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG, p.payments);
+      if (p.changeRequests) writeTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS, p.changeRequests);
+      if (p.ledger) {
+        var led = p.ledger.filter(function (x) { return String(x.id).indexOf("L-") === 0; });
+        var sales = led.filter(function (x) { return x.type === "SALE"; });
+        writeTab(ss, "MASTER_LEDGER", H.MASTER_LEDGER, led);
+        writeTab(ss, "SALES", H.SALES, sales);
+        writeTab(ss, "EXPENSES", H.EXPENSES, led.filter(function (x) { return x.type === "EXPENSE"; }));
+        var names = {};
+        (p.products || []).forEach(function (pr) { names[pr.name] = 1; });
+        sales.forEach(function (s) { names[s.productName] = 1; });
+        Object.keys(names).forEach(function (n) {
+          writeTab(ss, safeName(n), H.SALES, sales.filter(function (s) { return s.productName === n; }));
+        });
+      }
     }
+    return ContentService.createTextOutput(JSON.stringify({ status: "ok" })).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
   }
-
-  return ContentService.createTextOutput(JSON.stringify({ status: "ok" })).setMimeType(ContentService.MimeType.JSON);
 }
-
-function appendLedgerRow(ss, sheetName, r) {
-  let sh = ss.getSheetByName(sheetName);
-  const headers = ["DATE","OPE STOCK","ADD STOCK","QTY SOLD","CLOS STOCK","UNIT PRICE","TOTAL SALES","PAID AMOUNT","CREDIT BAL","METHOD","CASH","LIPA NAMBA","BANK","EXP DESCR","EXP AMOUNT","BALANCE","PRODUCT","CUSTOMER","PHONE","STAFF","TYPE"];
-  if (!sh) { sh = ss.insertSheet(sheetName); sh.appendRow(headers); }
-  sh.appendRow([r.date, r.opeStock, r.addStock, r.qtySold, r.closStock, r.unitPrice, r.totalSales, r.paidAmount, r.creditBalance, r.paymentMethod, r.cashPaid, r.lipaPaid, r.bank, r.expDescr, r.expAmount, r.balance, r.productName, r.customer, r.customerPhone || "", r.staffName, r.type]);
-}
-
-function appendExpenseRow(ss, sheetName, r) {
-  let sh = ss.getSheetByName(sheetName);
-  const headers = ["DATE","PRODUCT LINE","EXPENSE DESCRIPTION","EXPENSE AMOUNT","RECORDED BY"];
-  if (!sh) { sh = ss.insertSheet(sheetName); sh.appendRow(headers); }
-  sh.appendRow([r.date, r.productName, r.expDescr, r.expAmount, r.staffName]);
-}
-
-function overwriteTab(ss, sheetName, headers, rows) {
-  let sh = ss.getSheetByName(sheetName);
-  if (!sh) sh = ss.insertSheet(sheetName);
-  sh.clearContents();
-  sh.appendRow(headers);
-  rows.forEach(item => {
-    sh.appendRow(headers.map(h => item[h] !== undefined ? item[h] : ""));
-  });
-}`;
+`;
 
 function renderBackendView() {
   document.getElementById("appsScriptCode").textContent = APPS_SCRIPT_TEMPLATE;
@@ -2594,28 +2650,11 @@ function pushFullSnapshotToSheets(notify = true) {
       users: state.users,
       customers: state.customers,
       payments: state.payments,
+      changeRequests: state.changeRequests,
       ledger: state.ledger
     })
   }).then(() => { if (notify) showToast("All tabs (Sales, Expenses, Users, Customers) pushed to Google Sheets!"); })
     .catch(() => { if (notify) showToast("Sync error — check Web App URL."); });
-}
-
-function sheetText(v) { return v === undefined || v === null ? "" : String(v).trim(); }
-
-function sheetDate(v) {
-  const raw = sheetText(v);
-  if (!raw) return TODAY;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const d = new Date(raw);
-  if (isNaN(d.getTime())) return raw.split("T")[0];
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-}
-
-function normalizeSheetPhone(v) {
-  let t = sheetText(v);
-  // Google Sheets drops the leading zero from numeric phone numbers
-  if (/^\d{9}$/.test(t)) t = "0" + t;
-  return t;
 }
 
 function fetchFromGoogleSheets(notify = false) {
@@ -2627,6 +2666,7 @@ function fetchFromGoogleSheets(notify = false) {
   fetch(state.sheetsUrl)
     .then(r => r.json())
     .then(data => {
+      data = sanitizeSheetData(data);
       if (data.products && data.products.length) {
         state.products = data.products.map(p => ({
           id: String(p.id),
@@ -2635,45 +2675,15 @@ function fetchFromGoogleSheets(notify = false) {
           stock: Number(p.stock) || 0
         }));
       }
-      if (data.users && data.users.length) state.users = normalizeUsers(data.users);
-      if (data.customers && data.customers.length) {
-        state.customers = data.customers.map(c => ({
-          id: sheetText(c.id) || ("C-" + Math.random().toString(36).slice(2)),
-          name: sheetText(c.name),
-          phone: normalizeSheetPhone(c.phone),
-          location: sheetText(c.location),
-          notes: sheetText(c.notes),
-          createdAt: sheetDate(c.createdAt)
-        })).filter(c => c.name || c.phone);
-      }
+      if (data.users && data.users.length) state.users = data.users.map(u => ({...u, password: String(u.password)}));
+      if (data.customers && data.customers.length) state.customers = data.customers;
+      if (data.changeRequests && data.changeRequests.length) state.changeRequests = data.changeRequests;
       if (data.payments && data.payments.length) {
-        state.payments = data.payments.map(p => ({
-          ...p,
-          id: sheetText(p.id),
-          saleId: sheetText(p.saleId),
-          date: sheetDate(p.date),
-          customer: sheetText(p.customer),
-          productName: sheetText(p.productName),
-          method: sheetText(p.method),
-          staffUsername: sheetText(p.staffUsername),
-          staffName: sheetText(p.staffName),
-          amount: Number(p.amount) || 0
-        }));
+        state.payments = data.payments.map(p => ({ ...p, amount: Number(p.amount) || 0 }));
       }
       if (data.ledger && data.ledger.length) {
         state.ledger = data.ledger.map(r => ({
           ...r,
-          id: sheetText(r.id),
-          date: sheetDate(r.date),
-          productId: sheetText(r.productId),
-          productName: sheetText(r.productName),
-          type: sheetText(r.type),
-          paymentMethod: sheetText(r.paymentMethod),
-          expDescr: sheetText(r.expDescr),
-          customer: sheetText(r.customer),
-          customerPhone: normalizeSheetPhone(r.customerPhone),
-          staffUsername: sheetText(r.staffUsername),
-          staffName: sheetText(r.staffName),
           opeStock: Number(r.opeStock) || 0,
           addStock: Number(r.addStock) || 0,
           qtySold: Number(r.qtySold) || 0,
@@ -2689,7 +2699,7 @@ function fetchFromGoogleSheets(notify = false) {
           balance: Number(r.balance) || 0
         }));
       }
-      saveState();
+      saveState(); setDirty(false);
       populateProductDropdowns();
       populateCustomerDropdown();
       renderTodayCollectionsBar();
@@ -2701,15 +2711,101 @@ function fetchFromGoogleSheets(notify = false) {
     });
 }
 
-// Pull latest users from Google Sheets as soon as the page opens
-refreshUsersFromSheets();
 
-// PWA: SERVICE WORKER REGISTRATION
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", function() {
-    navigator.serviceWorker.register("sw.js").catch(function() {});
-  });
+/* ===== DATA CLEANING FOR ANYTHING COMING BACK FROM GOOGLE SHEETS ===== */
+function normDate(v){
+  if (v === undefined || v === null || v === "") return "";
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? s : localYMD(d);
 }
+function normPhone(v){
+  let s = String(v === undefined || v === null ? "" : v).trim();
+  if (/^[67]\d{8}$/.test(s)) s = "0" + s;   // Sheets drops the leading zero
+  return s;
+}
+function sanitizeSheetData(d){
+  const out = {...d};
+  if (d.ledger) out.ledger = d.ledger
+    .filter(r => /^L-/.test(String(r.id)) && ["SALE","STOCK_IN","EXPENSE"].includes(r.type))   // drops corrupted rows
+    .map(r => ({...r, id:String(r.id), date:normDate(r.date), customerPhone:normPhone(r.customerPhone),
+                customer:String(r.customer||""), productId:String(r.productId||"")}));
+  if (d.payments) out.payments = d.payments.filter(p => /^PAY-/.test(String(p.id)))
+    .map(p => ({...p, id:String(p.id), saleId:String(p.saleId), date:normDate(p.date), amount:Number(p.amount)||0}));
+  if (d.customers) out.customers = d.customers.filter(c => c.id && c.name)
+    .map(c => ({...c, id:String(c.id), phone:normPhone(c.phone), createdAt:normDate(c.createdAt)}));
+  if (d.users) out.users = d.users.map(u => ({...u, password:String(u.password)}));
+  if (d.changeRequests) out.changeRequests = d.changeRequests.filter(r => r.id)
+    .map(r => ({...r, date:normDate(r.date), saleId:String(r.saleId)}));
+  return out;
+}
+
+/* ===== PWA + OFFLINE-FIRST SYNC LAYER ===== */
+// Optional: paste your Apps Script URL here so every device connects automatically
+const DEFAULT_SHEETS_URL = "";
+const DIRTY_KEY = "lfg_dirty";
+function isDirty(){ try{ return localStorage.getItem(DIRTY_KEY)==="1"; }catch(e){ return false; } }
+function setDirty(v){ try{ v ? localStorage.setItem(DIRTY_KEY,"1") : localStorage.removeItem(DIRTY_KEY); }catch(e){} refreshNetPill(); }
+
+// Any local save = unsynced changes until pushed to Google Sheets
+const _saveState = saveState;
+saveState = function(){ _saveState(); setDirty(true); };
+
+// Sheet URL: ?sheet=... link, or DEFAULT_SHEETS_URL, so staff devices need no setup
+(function(){
+  const p = new URLSearchParams(location.search).get("sheet");
+  const u = p || DEFAULT_SHEETS_URL;
+  if (!state.sheetsUrl && u) { state.sheetsUrl = u; _saveState(); }
+})();
+
+function refreshNetPill(){
+  const pill = document.getElementById("sheetStatusPill"), txt = document.getElementById("sheetStatusText");
+  if (!pill || !txt) return;
+  pill.classList.remove("connected");
+  if (!navigator.onLine) txt.textContent = "Offline · saved on this device";
+  else if (!state.sheetsUrl) txt.textContent = "Online · Local Mode";
+  else if (isDirty()) txt.textContent = "Online · syncing…";
+  else { txt.textContent = "Google Sheets: Live Auto-Sync"; pill.classList.add("connected"); }
+}
+updateSyncPill = refreshNetPill;
+
+function pushSnapshot(notify){
+  return fetch(state.sheetsUrl, { method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"},
+    body: JSON.stringify({ action:"full_sync", products:state.products, users:state.users,
+      customers:state.customers, payments:state.payments, changeRequests:state.changeRequests, ledger:state.ledger })
+  }).then(() => { setDirty(false); if (notify) showToast("Offline changes synced to Google Sheets ✔"); })
+    .catch(() => {});
+}
+
+// Never overwrite unsynced local work: push first, pull only when clean
+const _fetchSheets = fetchFromGoogleSheets;
+fetchFromGoogleSheets = function(notify = false){
+  if (!state.sheetsUrl) return _fetchSheets(notify);
+  if (!navigator.onLine) { if (notify) showToast("Offline — changes are saved here and will sync automatically."); return; }
+  if (isDirty()) { pushSnapshot(notify); return; }
+  _fetchSheets(notify);
+};
+
+function syncIfPossible(){ if (currentUser && state.sheetsUrl && navigator.onLine) fetchFromGoogleSheets(false); }
+window.addEventListener("online",  () => { refreshNetPill(); syncIfPossible(); });
+window.addEventListener("offline", refreshNetPill);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncIfPossible(); });
+
+// Fresh device: pull staff accounts before login so new users can sign in
+if (navigator.onLine && state.sheetsUrl && !isDirty()) {
+  fetch(state.sheetsUrl).then(r => r.json()).then(d => {
+    if (!currentUser && d.users && d.users.length) {
+      state.users = sanitizeSheetData(d).users;
+      _saveState();
+    }
+  }).catch(() => {});
+}
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+refreshNetPill();
 </script>
 </body>
 </html>
