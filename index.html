@@ -332,12 +332,14 @@
       </div>
       <button type="submit" class="btn btn-gold btn-block">Sign In to Portal</button>
     </form>
-    <div class="demo-creds">
-      <strong>Quick Fill Accounts:</strong><br>
-      &bull; Admin (Full Access): <span onclick="fillLogin('admin','admin123')">admin / admin123</span><br>
-      &bull; COO (Operations &amp; P&amp;L): <span onclick="fillLogin('coo','coo123')">coo / coo123</span><br>
-      &bull; Salesperson 1: <span onclick="fillLogin('sales1','sales123')">sales1 / sales123</span>
+    <div id="loginSheetBox" class="hidden" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border);text-align:left;">
+      <div class="form-group" style="margin-bottom:8px;">
+        <label>First-time setup: Google Sheets URL (ask Admin)</label>
+        <input type="url" id="loginSheetUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      </div>
+      <button type="button" class="btn btn-dark btn-block" onclick="connectFromLogin()">Connect &amp; Load Data</button>
     </div>
+</div>
   </div>
 </div>
 
@@ -850,6 +852,7 @@
             <button class="btn btn-gold" onclick="saveSheetsUrl()">Save &amp; Connect URL</button>
             <button class="btn btn-green" onclick="pushFullSnapshotToSheets(true)">Push All Tabs to Sheets</button>
             <button class="btn btn-dark" onclick="fetchFromGoogleSheets(true)">Fetch All Tabs from Sheets</button>
+            <button class="btn btn-dark" onclick="copyStaffLink()">Copy Staff Setup Link</button>
           </div>
         </div>
 
@@ -1046,10 +1049,6 @@ function isManager() {
   return currentUser && (currentUser.role === "admin" || currentUser.role === "coo");
 }
 
-function fillLogin(u, p) {
-  document.getElementById("loginUser").value = u;
-  document.getElementById("loginPass").value = p;
-}
 
 document.getElementById("loginForm").addEventListener("submit", function(e) {
   e.preventDefault();
@@ -2806,6 +2805,28 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
 refreshNetPill();
+
+/* ===== FIRST-TIME DEVICE SETUP ===== */
+function refreshLoginSheetBox(){
+  const b = document.getElementById("loginSheetBox");
+  if (b) b.classList.toggle("hidden", !!state.sheetsUrl);
+}
+function connectFromLogin(){
+  const u = document.getElementById("loginSheetUrl").value.trim();
+  if (!/^https:\/\/script\.google\.com\/.+/.test(u)) { showToast("Paste the full Google Apps Script URL (starts with https://script.google.com)."); return; }
+  state.sheetsUrl = u; _saveState();
+  fetch(u).then(r => r.json()).then(d => {
+    const c = sanitizeSheetData(d);
+    if (c.users && c.users.length) { state.users = c.users; _saveState(); }
+    refreshLoginSheetBox(); showToast("Connected! You can now sign in.");
+  }).catch(() => { state.sheetsUrl = ""; _saveState(); showToast("Could not reach Google Sheets. Check the URL and internet."); });
+}
+function copyStaffLink(){
+  if (!state.sheetsUrl) { showToast("Save the Google Sheets URL first."); return; }
+  const link = location.origin + location.pathname + "?sheet=" + encodeURIComponent(state.sheetsUrl);
+  navigator.clipboard.writeText(link); showToast("Staff setup link copied!");
+}
+refreshLoginSheetBox();
 </script>
 </body>
 </html>
