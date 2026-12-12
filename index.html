@@ -864,6 +864,13 @@
           <pre class="code-box" id="appsScriptCode"></pre>
         </div>
       </div>
+      <div class="card" style="border-color:var(--red);">
+        <div class="card-header"><span class="card-title" style="color:#f87171;">Start Fresh (Admin Only)</span></div>
+        <p style="font-size:13px; color:var(--muted); margin-bottom:14px; line-height:1.6;">
+          Clears all sales, expenses, payments, credits and change requests on Google Sheets <strong>and every device</strong>, and sets your real opening stock. Products, prices and user accounts are kept. A CSV backup downloads first.
+        </p>
+        <button class="btn btn-red" onclick="openStartFresh()">Start Fresh &amp; Set Opening Stock</button>
+      </div>
     </section>
   </main>
 </div>
@@ -953,6 +960,25 @@
     <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:14px;">
       <button type="button" class="btn btn-dark" onclick="closeAdminEditModal()">Cancel</button>
       <button type="button" class="btn btn-green" onclick="saveAdminSaleCorrection()">Save Correction &amp; Adjust Stock</button>
+    </div>
+  </div>
+</div>
+
+<div id="startFreshModal" class="modal-backdrop hidden">
+  <div class="modal-box" style="max-height:90vh; overflow-y:auto;">
+    <h3 style="color:#f87171; margin-bottom:8px;">Start Fresh - Official Launch</h3>
+    <p style="font-size:12.5px; color:var(--muted); margin-bottom:14px;">This permanently clears all sales, expenses, payments and credits. Enter the real opening stock for each product:</p>
+    <div id="sfProducts"></div>
+    <label style="display:flex; gap:8px; align-items:center; font-size:13px; margin:10px 0;">
+      <input type="checkbox" id="sfKeepCust" style="width:auto;"> Keep customer database (uncheck to delete customers too)
+    </label>
+    <div class="form-group">
+      <label>Type START FRESH to confirm</label>
+      <input type="text" id="sfConfirm" placeholder="START FRESH" autocomplete="off">
+    </div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button type="button" class="btn btn-dark" onclick="document.getElementById('startFreshModal').classList.add('hidden')">Cancel</button>
+      <button type="button" class="btn btn-red" onclick="startFreshConfirm()">Clear Everything &amp; Start</button>
     </div>
   </div>
 </div>
@@ -2420,8 +2446,15 @@ var H = {
   CHANGE_REQUESTS: ["id","date","saleId","saleSnapshot","reason","staffUsername","staffName","status","adminNote"],
   MASTER_LEDGER: ["id","date","productId","productName","type","opeStock","addStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","expDescr","expAmount","balance","customer","customerPhone","staffUsername","staffName"],
   SALES: ["id","date","productName","opeStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","customer","customerPhone","staffUsername","staffName"],
-  EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"]
+  EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"],
+  META: ["id","value"]
 };
+
+function getMeta(ss) {
+  var m = {};
+  readTab(ss, "META", H.META).forEach(function (r) { m[r.id] = r.value; });
+  return m;
+}
 
 function fixPhone(v) {
   var s = String(v === null || v === undefined ? "" : v).trim();
@@ -2520,7 +2553,8 @@ function doGet(e) {
     payments: readTab(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG),
     customers: readTab(ss, "CUSTOMERS", H.CUSTOMERS),
     users: readTab(ss, "USERS", H.USERS),
-    changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS)
+    changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS),
+    meta: getMeta(ss)
   })).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -2530,6 +2564,15 @@ function doPost(e) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var p = JSON.parse(e.postData.contents);
+
+    // "Start Fresh" protection: devices still holding pre-reset data are ignored until they refresh
+    var meta = getMeta(ss);
+    var stored = Number(meta.resetId || 0);
+    var incoming = Number(p.resetId || 0);
+    if (incoming < stored) {
+      return ContentService.createTextOutput(JSON.stringify({ status: "stale" })).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (incoming > stored) upsertRow(ss, "META", H.META, { id: "resetId", value: String(incoming) });
 
     if (p.action === "append_entry" && p.entry) {
       var r = p.entry;
@@ -2610,7 +2653,7 @@ function pushEntryToSheets(entry) {
     method: "POST",
     mode: "no-cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "append_entry", entry })
+    body: JSON.stringify({ action: "append_entry", entry, resetId: state.resetId })
   }).catch(() => {});
 }
 
@@ -2620,7 +2663,7 @@ function pushPaymentToSheets(payment) {
     method: "POST",
     mode: "no-cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "append_payment", payment })
+    body: JSON.stringify({ action: "append_payment", payment, resetId: state.resetId })
   }).catch(() => {});
 }
 
@@ -2630,7 +2673,7 @@ function pushCustomerToSheets(customer) {
     method: "POST",
     mode: "no-cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "append_customer", customer })
+    body: JSON.stringify({ action: "append_customer", customer, resetId: state.resetId })
   }).catch(() => {});
 }
 
@@ -2645,6 +2688,7 @@ function pushFullSnapshotToSheets(notify = true) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       action: "full_sync",
+      resetId: state.resetId,
       products: state.products,
       users: state.users,
       customers: state.customers,
@@ -2666,6 +2710,12 @@ function fetchFromGoogleSheets(notify = false) {
     .then(r => r.json())
     .then(data => {
       data = sanitizeSheetData(data);
+      { const rr = Number(data.meta && data.meta.resetId || 0);
+        if (rr > Number(state.resetId || 0)) {
+          state.resetId = rr; state.ledger = data.ledger || []; state.payments = data.payments || [];
+          state.customers = data.customers || []; state.changeRequests = data.changeRequests || [];
+          showToast("Admin started a fresh period - your data was refreshed.");
+        } }
       if (data.products && data.products.length) {
         state.products = data.products.map(p => ({
           id: String(p.id),
@@ -2771,7 +2821,7 @@ updateSyncPill = refreshNetPill;
 
 function pushSnapshot(notify){
   return fetch(state.sheetsUrl, { method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"},
-    body: JSON.stringify({ action:"full_sync", products:state.products, users:state.users,
+    body: JSON.stringify({ action:"full_sync", resetId:state.resetId, products:state.products, users:state.users,
       customers:state.customers, payments:state.payments, changeRequests:state.changeRequests, ledger:state.ledger })
   }).then(() => { setDirty(false); if (notify) showToast("Offline changes synced to Google Sheets ✔"); })
     .catch(() => {});
@@ -2782,7 +2832,13 @@ const _fetchSheets = fetchFromGoogleSheets;
 fetchFromGoogleSheets = function(notify = false){
   if (!state.sheetsUrl) return _fetchSheets(notify);
   if (!navigator.onLine) { if (notify) showToast("Offline — changes are saved here and will sync automatically."); return; }
-  if (isDirty()) { pushSnapshot(notify); return; }
+  if (isDirty()) {
+    fetch(state.sheetsUrl).then(r => r.json()).then(d => {
+      const rr = Number(d.meta && d.meta.resetId || 0);
+      if (rr > Number(state.resetId || 0)) _fetchSheets(notify); else pushSnapshot(notify);
+    }).catch(() => {});
+    return;
+  }
   _fetchSheets(notify);
 };
 
@@ -2827,6 +2883,38 @@ function copyStaffLink(){
   navigator.clipboard.writeText(link); showToast("Staff setup link copied!");
 }
 refreshLoginSheetBox();
+
+/* ===== START FRESH (ADMIN ONLY) ===== */
+function openStartFresh(){
+  if (!currentUser || currentUser.role !== "admin") return;
+  document.getElementById("sfProducts").innerHTML = state.products.map(p =>
+    `<div class="form-group"><label>${p.name} - opening stock</label><input type="number" min="0" step="1" id="sf_${p.id}" value="0"></div>`).join("");
+  document.getElementById("sfKeepCust").checked = true;
+  document.getElementById("sfConfirm").value = "";
+  document.getElementById("startFreshModal").classList.remove("hidden");
+}
+function startFreshConfirm(){
+  if (!currentUser || currentUser.role !== "admin") { showToast("Only Admin can do this."); return; }
+  if (document.getElementById("sfConfirm").value.trim() !== "START FRESH") { showToast("Type START FRESH exactly to confirm."); return; }
+  if (state.sheetsUrl && !navigator.onLine) { showToast("Connect to the internet first so every device receives the reset."); return; }
+  exportDatasetCsv("sales"); exportDatasetCsv("expenses"); exportDatasetCsv("customers");   // backup
+  const now = Date.now(), keep = document.getElementById("sfKeepCust").checked;
+  state.products.forEach(p => { p.stock = Math.max(0, parseInt(document.getElementById("sf_" + p.id).value, 10) || 0); });
+  state.ledger = state.products.filter(p => p.stock > 0).map((p, i) => ({
+    id: "L-" + (now + i), date: TODAY, productId: p.id, productName: p.name, type: "STOCK_IN",
+    opeStock: 0, addStock: p.stock, qtySold: 0, closStock: p.stock, unitPrice: p.defaultPrice, totalSales: 0,
+    paidAmount: 0, creditBalance: 0, paymentMethod: "-", cashPaid: 0, lipaPaid: 0, bank: 0, expDescr: "", expAmount: 0,
+    balance: 0, customer: "Opening Stock (Official Start)", customerPhone: "",
+    staffUsername: currentUser.username, staffName: currentUser.fullName }));
+  state.payments = []; state.changeRequests = [];
+  if (!keep) state.customers = [];
+  state.resetId = now;
+  saveState();
+  document.getElementById("startFreshModal").classList.add("hidden");
+  populateProductDropdowns(); populateCustomerDropdown(); renderSidebarMenu(); switchView("overview");
+  if (state.sheetsUrl) pushSnapshot(false).then(() => showToast("Fresh start complete. Google Sheets and all devices will update."));
+  else showToast("Fresh start complete (local only - no Google Sheets URL set).");
+}
 </script>
 </body>
 </html>

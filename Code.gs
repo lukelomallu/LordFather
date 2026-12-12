@@ -11,8 +11,15 @@ var H = {
   CHANGE_REQUESTS: ["id","date","saleId","saleSnapshot","reason","staffUsername","staffName","status","adminNote"],
   MASTER_LEDGER: ["id","date","productId","productName","type","opeStock","addStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","expDescr","expAmount","balance","customer","customerPhone","staffUsername","staffName"],
   SALES: ["id","date","productName","opeStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","customer","customerPhone","staffUsername","staffName"],
-  EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"]
+  EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"],
+  META: ["id","value"]
 };
+
+function getMeta(ss) {
+  var m = {};
+  readTab(ss, "META", H.META).forEach(function (r) { m[r.id] = r.value; });
+  return m;
+}
 
 function fixPhone(v) {
   var s = String(v === null || v === undefined ? "" : v).trim();
@@ -111,7 +118,8 @@ function doGet(e) {
     payments: readTab(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG),
     customers: readTab(ss, "CUSTOMERS", H.CUSTOMERS),
     users: readTab(ss, "USERS", H.USERS),
-    changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS)
+    changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS),
+    meta: getMeta(ss)
   })).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -121,6 +129,15 @@ function doPost(e) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var p = JSON.parse(e.postData.contents);
+
+    // "Start Fresh" protection: devices still holding pre-reset data are ignored until they refresh
+    var meta = getMeta(ss);
+    var stored = Number(meta.resetId || 0);
+    var incoming = Number(p.resetId || 0);
+    if (incoming < stored) {
+      return ContentService.createTextOutput(JSON.stringify({ status: "stale" })).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (incoming > stored) upsertRow(ss, "META", H.META, { id: "resetId", value: String(incoming) });
 
     if (p.action === "append_entry" && p.entry) {
       var r = p.entry;
