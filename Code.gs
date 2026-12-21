@@ -1,8 +1,8 @@
 // THE LORDFATHER GROUP ERP - Google Apps Script backend (fixed)
 // One fixed column layout per tab, upsert by id (no duplicates), text-safe dates/phones, locking.
 var TZ = "Africa/Dar_es_Salaam";
-var NUM = {defaultPrice:1,stock:1,opeStock:1,addStock:1,qtySold:1,closStock:1,unitPrice:1,totalSales:1,paidAmount:1,creditBalance:1,cashPaid:1,lipaPaid:1,bank:1,expAmount:1,balance:1,amount:1};
-var DATECOL = {date:1,createdAt:1};
+var NUM = {defaultPrice:1,stock:1,opeStock:1,addStock:1,qtySold:1,closStock:1,unitPrice:1,totalSales:1,paidAmount:1,creditBalance:1,cashPaid:1,lipaPaid:1,bank:1,expAmount:1,balance:1,amount:1,quantity:1,reorderLevel:1,cost:1};
+var DATECOL = {date:1,createdAt:1,expiryDate:1,purchaseDate:1,lastServiceDate:1,nextServiceDate:1,resolvedDate:1};
 var H = {
   PRODUCTS: ["id","name","defaultPrice","stock"],
   USERS: ["id","fullName","username","password","role"],
@@ -12,6 +12,9 @@ var H = {
   MASTER_LEDGER: ["id","date","productId","productName","type","opeStock","addStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","expDescr","expAmount","balance","customer","customerPhone","staffUsername","staffName"],
   SALES: ["id","date","productName","opeStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","customer","customerPhone","staffUsername","staffName"],
   EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"],
+  RAW_MATERIALS: ["id","name","category","unit","quantity","reorderLevel","expiryDate","supplier","notes","updatedAt"],
+  ASSETS: ["id","name","tag","category","location","serial","purchaseDate","status","lastServiceDate","nextServiceDate","notes"],
+  ASSET_REQUESTS: ["id","date","assetId","assetName","type","description","staffUsername","staffName","status","cost","managerNote","resolvedDate","expenseId"],
   META: ["id","value"]
 };
 
@@ -119,6 +122,9 @@ function doGet(e) {
     customers: readTab(ss, "CUSTOMERS", H.CUSTOMERS),
     users: readTab(ss, "USERS", H.USERS),
     changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS),
+    rawMaterials: readTab(ss, "RAW_MATERIALS", H.RAW_MATERIALS),
+    assets: readTab(ss, "ASSETS", H.ASSETS),
+    assetRequests: readTab(ss, "ASSET_REQUESTS", H.ASSET_REQUESTS),
     meta: getMeta(ss)
   })).setMimeType(ContentService.MimeType.JSON);
 }
@@ -158,6 +164,9 @@ function doPost(e) {
       if (p.customers) writeTab(ss, "CUSTOMERS", H.CUSTOMERS, p.customers);
       if (p.payments) writeTab(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG, p.payments);
       if (p.changeRequests) writeTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS, p.changeRequests);
+      if (p.rawMaterials) writeTab(ss, "RAW_MATERIALS", H.RAW_MATERIALS, p.rawMaterials);
+      if (p.assets) writeTab(ss, "ASSETS", H.ASSETS, p.assets);
+      if (p.assetRequests) writeTab(ss, "ASSET_REQUESTS", H.ASSET_REQUESTS, p.assetRequests);
       if (p.ledger) {
         var led = p.ledger.filter(function (x) { return String(x.id).indexOf("L-") === 0; });
         var sales = led.filter(function (x) { return x.type === "SALE"; });

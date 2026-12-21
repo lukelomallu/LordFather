@@ -13,6 +13,7 @@
 <title>THE LORDFATHER GROUP — Stock, Sales, Customers, Expenses & P&L ERP</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root {
     --bg: #0f0c0a;
@@ -872,6 +873,62 @@
         <button class="btn btn-red" onclick="openStartFresh()">Start Fresh &amp; Set Opening Stock</button>
       </div>
     </section>
+    <!-- RAW MATERIAL MANAGEMENT (COO & Admin) -->
+    <section id="view-rawmat" class="view-section hidden">
+      <div class="kpi-grid" id="rmKpis"></div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">Alerts: Out of Stock, Low Stock &amp; Expiry</span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Item</th><th>Category</th><th>Quantity</th><th>Alert Level</th><th>Expiry</th><th>Alerts</th><th>Action</th></tr></thead>
+          <tbody id="rmAlertsBody"></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">All Raw Materials, Packaging &amp; Consumables</span>
+          <button class="btn btn-gold btn-sm" onclick="openRmForm()">+ Add Item</button></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Item</th><th>Category</th><th>Quantity</th><th>Alert Level</th><th>Expiry</th><th>Alerts</th><th>Supplier</th><th>Action</th></tr></thead>
+          <tbody id="rmBody"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- ASSET MANAGEMENT (All roles: staff report, COO/Admin manage) -->
+    <section id="view-assets" class="view-section hidden">
+      <div class="kpi-grid" id="astKpis"></div>
+      <div class="card">
+        <div class="card-header"><span class="card-title" id="astTitle">Assets</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-amber btn-sm" onclick="reportAsset()">Report Repair / Service</button>
+            <button id="astAddBtn" class="btn btn-gold btn-sm hidden" onclick="openAssetForm()">+ Add Asset</button>
+          </div></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Asset</th><th>Tag</th><th>Location</th><th>Status</th><th>Last Service</th><th>Next Service</th><th>Action</th></tr></thead>
+          <tbody id="astBody"></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title" id="astReqTitle">Repair &amp; Service Reports</span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Asset</th><th>Type</th><th>Problem / Details</th><th>Reported By</th><th>Status</th><th>Cost / Note</th><th>Action</th></tr></thead>
+          <tbody id="astReqBody"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- BULK IMPORT (COO & Admin) -->
+    <section id="view-bulk" class="view-section hidden">
+      <div class="card">
+        <div class="card-header"><span class="card-title">Excel Template &amp; Bulk Import</span></div>
+        <p style="font-size:13px; color:var(--muted); line-height:1.6; margin-bottom:14px;">
+          One Excel file with 4 sheets: <strong>CUSTOMERS</strong>, <strong>RAW_MATERIALS</strong>, <strong>PRODUCT_STOCK</strong> and <strong>ASSETS</strong>.
+          Importing <strong>adds</strong> to what you already have: quantities are added to existing stock, new items are created, nothing is wiped.
+          Rows starting with <em>EXAMPLE</em> are ignored.
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px;">
+          <button class="btn btn-gold" onclick="downloadImportTemplate()">Download Excel Template</button>
+          <input type="file" id="bulkFile" accept=".xlsx,.xls,.csv" style="width:auto;">
+          <button class="btn btn-green" onclick="runBulkImport()">Import &amp; Add to System</button>
+        </div>
+        <pre class="code-box" id="bulkResult">No import run yet.</pre>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -964,6 +1021,17 @@
   </div>
 </div>
 
+<div id="genModal" class="modal-backdrop hidden">
+  <div class="modal-box" style="max-height:90vh; overflow-y:auto;">
+    <h3 id="genTitle" style="color:var(--gold-light); margin-bottom:12px;"></h3>
+    <div id="genFields"></div>
+    <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:14px;">
+      <button type="button" class="btn btn-dark" onclick="closeGen()">Cancel</button>
+      <button type="button" class="btn btn-gold" onclick="genSubmit()">Save</button>
+    </div>
+  </div>
+</div>
+
 <div id="startFreshModal" class="modal-backdrop hidden">
   <div class="modal-box" style="max-height:90vh; overflow-y:auto;">
     <h3 style="color:#f87171; margin-bottom:8px;">Start Fresh - Official Launch</h3>
@@ -1033,7 +1101,10 @@ const DEFAULT_STATE = {
     }
   ],
   payments: [],
-  changeRequests: []
+  changeRequests: [],
+  rawMaterials: [],
+  assets: [],
+  assetRequests: []
 };
 
 let state = loadState();
@@ -1049,6 +1120,9 @@ function loadState() {
       if (!parsed.payments) parsed.payments = [];
       if (!parsed.customers) parsed.customers = [];
       if (!parsed.changeRequests) parsed.changeRequests = [];
+      if (!parsed.rawMaterials) parsed.rawMaterials = [];
+      if (!parsed.assets) parsed.assets = [];
+      if (!parsed.assetRequests) parsed.assetRequests = [];
       return parsed;
     }
   } catch (e) {}
@@ -1139,6 +1213,9 @@ function renderSidebarMenu() {
       { id: "requests", label: "Data Change Requests", badge: pendingCount },
       { id: "stock", label: "Products & Stock" },
       { id: "expenses", label: "Operating Expenses" },
+      { id: "rawmat", label: "Raw Material Management", badge: rmAlertCount() },
+      { id: "assets", label: "Asset Management", badge: assetReqCount() },
+      { id: "bulk", label: "Bulk Import / Template" },
       { id: "reports", label: "Reports & Sheet Exports" },
       { id: "users", label: "Register Users & Roles" },
       { id: "backend", label: "Backend & Google Sheets" }
@@ -1153,6 +1230,9 @@ function renderSidebarMenu() {
       { id: "requests", label: "Data Change Requests", badge: pendingCount },
       { id: "stock", label: "Products & Stock" },
       { id: "expenses", label: "Operating Expenses" },
+      { id: "rawmat", label: "Raw Material Management", badge: rmAlertCount() },
+      { id: "assets", label: "Asset Management", badge: assetReqCount() },
+      { id: "bulk", label: "Bulk Import / Template" },
       { id: "reports", label: "Reports & Sheet Exports" },
       { id: "users", label: "Add Salespeople" }
     ];
@@ -1162,7 +1242,8 @@ function renderSidebarMenu() {
       { id: "sales", label: "Record Wine Sale" },
       { id: "customers", label: "Customer Database" },
       { id: "credits", label: "Collect Open Credits" },
-      { id: "mysales", label: "My Sales & Change Requests" }
+      { id: "mysales", label: "My Sales & Change Requests" },
+      { id: "assets", label: "Asset Management" }
     ];
     document.getElementById("topFetchBtn").classList.remove("hidden");
   }
@@ -1254,7 +1335,10 @@ function switchView(viewId) {
     expenses: "Operating Expenses (COO & Admin)",
     reports: "Main Profit & Loss Statement & Sheet Exports",
     users: currentUser.role === "coo" ? "Register Salespeople" : "User & Role Management",
-    backend: "Google Sheets Backend & Sync Engine"
+    backend: "Google Sheets Backend & Sync Engine",
+    rawmat: "Raw Material Management (Stock & Expiry Monitor)",
+    assets: "Asset Management (Repairs & Servicing)",
+    bulk: "Bulk Import & Excel Template"
   };
   document.getElementById("pageTitle").textContent = titles[viewId] || "Dashboard";
 
@@ -1272,6 +1356,9 @@ function switchView(viewId) {
   if (viewId === "reports") renderReports();
   if (viewId === "users") renderUsersView();
   if (viewId === "backend") renderBackendView();
+  if (viewId === "rawmat") renderRawMat();
+  if (viewId === "assets") renderAssets();
+  if (viewId === "bulk") renderBulk();
 }
 
 function populateProductDropdowns() {
@@ -2436,8 +2523,8 @@ function exportSalespersonPdf() {
 const APPS_SCRIPT_TEMPLATE = `// THE LORDFATHER GROUP ERP - Google Apps Script backend (fixed)
 // One fixed column layout per tab, upsert by id (no duplicates), text-safe dates/phones, locking.
 var TZ = "Africa/Dar_es_Salaam";
-var NUM = {defaultPrice:1,stock:1,opeStock:1,addStock:1,qtySold:1,closStock:1,unitPrice:1,totalSales:1,paidAmount:1,creditBalance:1,cashPaid:1,lipaPaid:1,bank:1,expAmount:1,balance:1,amount:1};
-var DATECOL = {date:1,createdAt:1};
+var NUM = {defaultPrice:1,stock:1,opeStock:1,addStock:1,qtySold:1,closStock:1,unitPrice:1,totalSales:1,paidAmount:1,creditBalance:1,cashPaid:1,lipaPaid:1,bank:1,expAmount:1,balance:1,amount:1,quantity:1,reorderLevel:1,cost:1};
+var DATECOL = {date:1,createdAt:1,expiryDate:1,purchaseDate:1,lastServiceDate:1,nextServiceDate:1,resolvedDate:1};
 var H = {
   PRODUCTS: ["id","name","defaultPrice","stock"],
   USERS: ["id","fullName","username","password","role"],
@@ -2447,6 +2534,9 @@ var H = {
   MASTER_LEDGER: ["id","date","productId","productName","type","opeStock","addStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","expDescr","expAmount","balance","customer","customerPhone","staffUsername","staffName"],
   SALES: ["id","date","productName","opeStock","qtySold","closStock","unitPrice","totalSales","paidAmount","creditBalance","paymentMethod","cashPaid","lipaPaid","bank","customer","customerPhone","staffUsername","staffName"],
   EXPENSES: ["id","date","productName","expDescr","expAmount","staffUsername","staffName"],
+  RAW_MATERIALS: ["id","name","category","unit","quantity","reorderLevel","expiryDate","supplier","notes","updatedAt"],
+  ASSETS: ["id","name","tag","category","location","serial","purchaseDate","status","lastServiceDate","nextServiceDate","notes"],
+  ASSET_REQUESTS: ["id","date","assetId","assetName","type","description","staffUsername","staffName","status","cost","managerNote","resolvedDate","expenseId"],
   META: ["id","value"]
 };
 
@@ -2554,6 +2644,9 @@ function doGet(e) {
     customers: readTab(ss, "CUSTOMERS", H.CUSTOMERS),
     users: readTab(ss, "USERS", H.USERS),
     changeRequests: readTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS),
+    rawMaterials: readTab(ss, "RAW_MATERIALS", H.RAW_MATERIALS),
+    assets: readTab(ss, "ASSETS", H.ASSETS),
+    assetRequests: readTab(ss, "ASSET_REQUESTS", H.ASSET_REQUESTS),
     meta: getMeta(ss)
   })).setMimeType(ContentService.MimeType.JSON);
 }
@@ -2593,6 +2686,9 @@ function doPost(e) {
       if (p.customers) writeTab(ss, "CUSTOMERS", H.CUSTOMERS, p.customers);
       if (p.payments) writeTab(ss, "PAYMENTS_LOG", H.PAYMENTS_LOG, p.payments);
       if (p.changeRequests) writeTab(ss, "CHANGE_REQUESTS", H.CHANGE_REQUESTS, p.changeRequests);
+      if (p.rawMaterials) writeTab(ss, "RAW_MATERIALS", H.RAW_MATERIALS, p.rawMaterials);
+      if (p.assets) writeTab(ss, "ASSETS", H.ASSETS, p.assets);
+      if (p.assetRequests) writeTab(ss, "ASSET_REQUESTS", H.ASSET_REQUESTS, p.assetRequests);
       if (p.ledger) {
         var led = p.ledger.filter(function (x) { return String(x.id).indexOf("L-") === 0; });
         var sales = led.filter(function (x) { return x.type === "SALE"; });
@@ -2694,6 +2790,7 @@ function pushFullSnapshotToSheets(notify = true) {
       customers: state.customers,
       payments: state.payments,
       changeRequests: state.changeRequests,
+      rawMaterials: state.rawMaterials, assets: state.assets, assetRequests: state.assetRequests,
       ledger: state.ledger
     })
   }).then(() => { if (notify) showToast("All tabs (Sales, Expenses, Users, Customers) pushed to Google Sheets!"); })
@@ -2727,6 +2824,9 @@ function fetchFromGoogleSheets(notify = false) {
       if (data.users && data.users.length) state.users = data.users.map(u => ({...u, password: String(u.password)}));
       if (data.customers && data.customers.length) state.customers = data.customers;
       if (data.changeRequests && data.changeRequests.length) state.changeRequests = data.changeRequests;
+      if (data.rawMaterials && data.rawMaterials.length) state.rawMaterials = data.rawMaterials;
+      if (data.assets && data.assets.length) state.assets = data.assets;
+      if (data.assetRequests && data.assetRequests.length) state.assetRequests = data.assetRequests;
       if (data.payments && data.payments.length) {
         state.payments = data.payments.map(p => ({ ...p, amount: Number(p.amount) || 0 }));
       }
@@ -2787,6 +2887,12 @@ function sanitizeSheetData(d){
   if (d.users) out.users = d.users.map(u => ({...u, password:String(u.password)}));
   if (d.changeRequests) out.changeRequests = d.changeRequests.filter(r => r.id)
     .map(r => ({...r, date:normDate(r.date), saleId:String(r.saleId)}));
+  if (d.rawMaterials) out.rawMaterials = d.rawMaterials.filter(m => m.id && m.name)
+    .map(m => ({...m, id:String(m.id), quantity:Number(m.quantity)||0, reorderLevel:Number(m.reorderLevel)||0, expiryDate:normDate(m.expiryDate)}));
+  if (d.assets) out.assets = d.assets.filter(a => a.id && a.name)
+    .map(a => ({...a, id:String(a.id), purchaseDate:normDate(a.purchaseDate), lastServiceDate:normDate(a.lastServiceDate), nextServiceDate:normDate(a.nextServiceDate)}));
+  if (d.assetRequests) out.assetRequests = d.assetRequests.filter(r => r.id)
+    .map(r => ({...r, id:String(r.id), assetId:String(r.assetId), date:normDate(r.date), resolvedDate:normDate(r.resolvedDate), cost:Number(r.cost)||0}));
   return out;
 }
 
@@ -2822,7 +2928,7 @@ updateSyncPill = refreshNetPill;
 function pushSnapshot(notify){
   return fetch(state.sheetsUrl, { method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"},
     body: JSON.stringify({ action:"full_sync", resetId:state.resetId, products:state.products, users:state.users,
-      customers:state.customers, payments:state.payments, changeRequests:state.changeRequests, ledger:state.ledger })
+      customers:state.customers, payments:state.payments, changeRequests:state.changeRequests, rawMaterials:state.rawMaterials, assets:state.assets, assetRequests:state.assetRequests, ledger:state.ledger })
   }).then(() => { setDirty(false); if (notify) showToast("Offline changes synced to Google Sheets ✔"); })
     .catch(() => {});
 }
@@ -2914,6 +3020,366 @@ function startFreshConfirm(){
   populateProductDropdowns(); populateCustomerDropdown(); renderSidebarMenu(); switchView("overview");
   if (state.sheetsUrl) pushSnapshot(false).then(() => showToast("Fresh start complete. Google Sheets and all devices will update."));
   else showToast("Fresh start complete (local only - no Google Sheets URL set).");
+}
+
+/* ===== RAW MATERIAL MANAGEMENT, ASSET MANAGEMENT & BULK IMPORT ===== */
+function esc(s){ return String(s === undefined || s === null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function todayStr(){ return localYMD(new Date()); }
+function daysUntil(d){ return Math.round((new Date(d + "T00:00:00") - new Date(todayStr() + "T00:00:00")) / 864e5); }
+function commitMgmt(){ saveState(); pushFullSnapshotToSheets(false); renderSidebarMenu(); switchView(currentView); }
+
+// ---- generic form modal ----
+let _genSave = null, _genFields = [];
+function openForm(title, fields, onSave){
+  _genFields = fields; _genSave = onSave;
+  document.getElementById("genTitle").textContent = title;
+  document.getElementById("genFields").innerHTML = fields.map(f => {
+    const id = "gf_" + f.key, val = f.value === undefined || f.value === null ? "" : f.value;
+    let inp;
+    if (f.type === "select") inp = `<select id="${id}">${f.options.map(o => { const v = o.v !== undefined ? o.v : o, l = o.l !== undefined ? o.l : o; return `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""}>${esc(l)}</option>`; }).join("")}</select>`;
+    else if (f.type === "textarea") inp = `<textarea id="${id}" rows="3">${esc(val)}</textarea>`;
+    else if (f.type === "checkbox") inp = `<input type="checkbox" id="${id}" style="width:auto;" ${val ? "checked" : ""}>`;
+    else inp = `<input type="${f.type || "text"}" id="${id}" value="${esc(val)}" ${f.step ? `step="${f.step}"` : ""} ${f.min !== undefined ? `min="${f.min}"` : ""}>`;
+    return `<div class="form-group"><label>${f.label}</label>${inp}</div>`;
+  }).join("");
+  document.getElementById("genModal").classList.remove("hidden");
+}
+function closeGen(){ document.getElementById("genModal").classList.add("hidden"); }
+function genSubmit(){
+  const v = {};
+  _genFields.forEach(f => { const el = document.getElementById("gf_" + f.key); v[f.key] = f.type === "checkbox" ? el.checked : el.value; });
+  if (_genSave(v) !== false) closeGen();
+}
+
+// ---- Raw materials ----
+function rmAlerts(m){
+  const a = [], q = Number(m.quantity) || 0;
+  if (q <= 0) a.push({ t: "Out of Stock", c: "badge-low" });
+  else if (q <= (Number(m.reorderLevel) || 0)) a.push({ t: "Low Stock", c: "badge-warn" });
+  if (m.expiryDate) {
+    const d = daysUntil(m.expiryDate);
+    if (d < 0) a.push({ t: "Expired " + (-d) + "d ago", c: "badge-low" });
+    else if (d <= 30) a.push({ t: "Expires in " + d + "d", c: "badge-warn" });
+  }
+  return a;
+}
+function rmAlertCount(){ return (state.rawMaterials || []).filter(m => rmAlerts(m).length).length; }
+function assetReqCount(){ return (state.assetRequests || []).filter(r => r.status === "Reported" || r.status === "In Progress").length; }
+
+function renderRawMat(){
+  if (!isManager()) return;
+  const L = state.rawMaterials || [];
+  const q = m => Number(m.quantity) || 0;
+  const out = L.filter(m => q(m) <= 0).length;
+  const low = L.filter(m => q(m) > 0 && q(m) <= (Number(m.reorderLevel) || 0)).length;
+  const exp = L.filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0).length;
+  const soon = L.filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30).length;
+  document.getElementById("rmKpis").innerHTML = `
+    <div class="kpi-card border-gold"><div class="kpi-title">Items Tracked</div><div class="kpi-value text-gold">${L.length}</div></div>
+    <div class="kpi-card border-red"><div class="kpi-title">Out of Stock</div><div class="kpi-value text-red">${out}</div></div>
+    <div class="kpi-card"><div class="kpi-title">Low Stock</div><div class="kpi-value text-amber">${low}</div></div>
+    <div class="kpi-card border-red"><div class="kpi-title">Expired</div><div class="kpi-value text-red">${exp}</div></div>
+    <div class="kpi-card"><div class="kpi-title">Expiring in 30 Days</div><div class="kpi-value text-amber">${soon}</div></div>`;
+  const badges = m => rmAlerts(m).map(a => `<span class="badge ${a.c}">${a.t}</span>`).join(" ") || `<span class="badge badge-ok">OK</span>`;
+  const row = (m, full) => `<tr>
+    <td><strong>${esc(m.name)}</strong></td><td>${esc(m.category)}</td>
+    <td>${fmt(m.quantity)} ${esc(m.unit)}</td><td>${fmt(m.reorderLevel)}</td>
+    <td>${esc(m.expiryDate) || "-"}</td><td>${badges(m)}</td>
+    ${full ? `<td>${esc(m.supplier) || "-"}</td>` : ""}
+    <td><div style="display:flex; gap:5px;">
+      <button class="btn btn-green btn-sm" onclick="rmAdjust('${m.id}','add')">+ Stock</button>
+      ${full ? `<button class="btn btn-amber btn-sm" onclick="rmAdjust('${m.id}','use')">Use</button>` : ""}
+      <button class="btn btn-dark btn-sm" onclick="openRmForm('${m.id}')">Edit</button>
+      ${full ? `<button class="btn btn-red btn-sm" onclick="deleteRm('${m.id}')">Delete</button>` : ""}
+    </div></td></tr>`;
+  const alerts = L.filter(m => rmAlerts(m).length);
+  document.getElementById("rmAlertsBody").innerHTML = alerts.map(m => row(m, false)).join("") ||
+    `<tr><td colspan="7" style="text-align:center;color:var(--muted);">No alerts. Everything is in stock and in date.</td></tr>`;
+  document.getElementById("rmBody").innerHTML = L.map(m => row(m, true)).join("") ||
+    `<tr><td colspan="8" style="text-align:center;color:var(--muted);">No items yet. Add one or use Bulk Import.</td></tr>`;
+}
+function openRmForm(id){
+  if (!isManager()) return;
+  const m = id ? state.rawMaterials.find(x => x.id === id) : {};
+  if (id && !m) return;
+  openForm(id ? "Edit Item" : "Add Raw Material / Consumable", [
+    { key: "name", label: "Item Name", value: m.name },
+    { key: "category", label: "Category", type: "select", options: ["Raw Material", "Packaging", "Consumable", "Other"], value: m.category || "Raw Material" },
+    { key: "unit", label: "Unit (kg, L, pcs, bottles...)", value: m.unit || "pcs" },
+    { key: "quantity", label: "Quantity in Stock", type: "number", step: "any", min: 0, value: m.quantity === undefined ? 0 : m.quantity },
+    { key: "reorderLevel", label: "Alert When Stock Falls To", type: "number", step: "any", min: 0, value: m.reorderLevel === undefined ? 0 : m.reorderLevel },
+    { key: "expiryDate", label: "Expiry Date (optional)", type: "date", value: m.expiryDate || "" },
+    { key: "supplier", label: "Supplier (optional)", value: m.supplier || "" },
+    { key: "notes", label: "Notes (optional)", value: m.notes || "" }
+  ], v => {
+    const name = v.name.trim();
+    if (!name) { showToast("Item name is required."); return false; }
+    if (state.rawMaterials.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) { showToast("An item with this name already exists."); return false; }
+    const rec = id ? m : { id: "RM-" + Date.now() };
+    Object.assign(rec, { name, category: v.category, unit: v.unit.trim(), quantity: Math.max(0, Number(v.quantity) || 0),
+      reorderLevel: Math.max(0, Number(v.reorderLevel) || 0), expiryDate: v.expiryDate, supplier: v.supplier.trim(), notes: v.notes.trim(), updatedAt: todayStr() });
+    if (!id) state.rawMaterials.push(rec);
+    commitMgmt(); showToast("Item saved.");
+  });
+}
+function rmAdjust(id, mode){
+  if (!isManager()) return;
+  const m = state.rawMaterials.find(x => x.id === id); if (!m) return;
+  openForm((mode === "add" ? "Add Stock: " : "Use / Remove Stock: ") + m.name, [
+    { key: "qty", label: "Quantity (" + m.unit + ") - now " + fmt(m.quantity), type: "number", step: "any", min: 0, value: "" },
+    { key: "expiryDate", label: mode === "add" ? "New Batch Expiry Date (optional)" : "", type: mode === "add" ? "date" : "hidden", value: "" }
+  ], v => {
+    const n = Number(v.qty) || 0;
+    if (n <= 0) { showToast("Enter a quantity above 0."); return false; }
+    if (mode === "use" && n > Number(m.quantity)) { showToast("Only " + fmt(m.quantity) + " " + m.unit + " in stock."); return false; }
+    m.quantity = Number(m.quantity) + (mode === "add" ? n : -n);
+    if (mode === "add" && v.expiryDate) m.expiryDate = v.expiryDate;
+    m.updatedAt = todayStr();
+    commitMgmt(); showToast((mode === "add" ? "Added " : "Removed ") + fmt(n) + " " + m.unit + " - " + m.name);
+  });
+}
+function deleteRm(id){
+  if (!isManager() || !confirm("Delete this item?")) return;
+  state.rawMaterials = state.rawMaterials.filter(x => x.id !== id); commitMgmt();
+}
+
+// ---- Assets ----
+const AST_STATUS = ["Working", "Needs Repair", "Under Service", "Out of Service"];
+function astBadge(s){ return `<span class="badge ${s === "Working" ? "badge-ok" : s === "Under Service" ? "badge-warn" : "badge-low"}">${esc(s)}</span>`; }
+function svcBadge(d){
+  if (!d) return "-";
+  const n = daysUntil(d);
+  return n < 0 ? `${esc(d)} <span class="badge badge-low">Overdue</span>` : n <= 14 ? `${esc(d)} <span class="badge badge-warn">in ${n}d</span>` : esc(d);
+}
+function renderAssets(){
+  const mgr = isManager(), A = state.assets || [], R = state.assetRequests || [];
+  const mine = mgr ? R : R.filter(r => r.staffUsername === currentUser.username);
+  document.getElementById("astAddBtn").classList.toggle("hidden", !mgr);
+  document.getElementById("astTitle").textContent = mgr ? "Asset Register" : "Assets (report problems or servicing needs)";
+  document.getElementById("astReqTitle").textContent = mgr ? "Repair & Service Reports (update status here)" : "My Repair & Service Reports";
+  const bad = A.filter(a => a.status !== "Working").length;
+  const due = A.filter(a => a.nextServiceDate && daysUntil(a.nextServiceDate) <= 14).length;
+  document.getElementById("astKpis").innerHTML = `
+    <div class="kpi-card border-gold"><div class="kpi-title">Assets</div><div class="kpi-value text-gold">${A.length}</div></div>
+    <div class="kpi-card border-red"><div class="kpi-title">Not Working / In Service</div><div class="kpi-value text-red">${bad}</div></div>
+    <div class="kpi-card"><div class="kpi-title">Service Due (14 days)</div><div class="kpi-value text-amber">${due}</div></div>
+    <div class="kpi-card"><div class="kpi-title">Open Reports</div><div class="kpi-value">${assetReqCount()}</div></div>`;
+  document.getElementById("astBody").innerHTML = A.map(a => `<tr>
+    <td><strong>${esc(a.name)}</strong><br><small style="color:var(--muted);">${esc(a.category)}</small></td>
+    <td>${esc(a.tag) || "-"}</td><td>${esc(a.location) || "-"}</td><td>${astBadge(a.status)}</td>
+    <td>${esc(a.lastServiceDate) || "-"}</td><td>${svcBadge(a.nextServiceDate)}</td>
+    <td><div style="display:flex; gap:5px;">
+      <button class="btn btn-amber btn-sm" onclick="reportAsset('${a.id}')">Report</button>
+      ${mgr ? `<button class="btn btn-dark btn-sm" onclick="openAssetForm('${a.id}')">Edit</button><button class="btn btn-red btn-sm" onclick="deleteAsset('${a.id}')">Delete</button>` : ""}
+    </div></td></tr>`).join("") ||
+    `<tr><td colspan="7" style="text-align:center;color:var(--muted);">${mgr ? "No assets yet. Add one or use Bulk Import." : "No assets registered yet. Ask the COO to add them."}</td></tr>`;
+  document.getElementById("astReqBody").innerHTML = mine.slice().reverse().map(r => `<tr>
+    <td>${esc(r.date)}</td><td><strong>${esc(r.assetName)}</strong></td><td>${esc(r.type)}</td>
+    <td style="white-space:normal; max-width:240px;">${esc(r.description)}</td><td>${esc(r.staffName)}</td>
+    <td><span class="badge ${r.status === "Completed" ? "badge-ok" : r.status === "Dismissed" ? "badge-low" : "badge-warn"}">${esc(r.status)}</span></td>
+    <td style="white-space:normal; max-width:200px;">${Number(r.cost) > 0 ? fmt(r.cost) + " TZS<br>" : ""}${esc(r.managerNote) || "-"}</td>
+    <td>${mgr ? `<button class="btn btn-gold btn-sm" onclick="updateAssetReq('${r.id}')">Update</button>` : "-"}</td></tr>`).join("") ||
+    `<tr><td colspan="8" style="text-align:center;color:var(--muted);">No reports yet.</td></tr>`;
+}
+function openAssetForm(id){
+  if (!isManager()) return;
+  const a = id ? state.assets.find(x => x.id === id) : {};
+  if (id && !a) return;
+  openForm(id ? "Edit Asset" : "Add Asset", [
+    { key: "name", label: "Asset Name", value: a.name },
+    { key: "tag", label: "Asset Tag / Code (optional)", value: a.tag || "" },
+    { key: "category", label: "Category", type: "select", options: ["Equipment", "Machinery", "Vehicle", "Furniture", "Electronics", "Other"], value: a.category || "Equipment" },
+    { key: "location", label: "Location", value: a.location || "" },
+    { key: "serial", label: "Serial Number (optional)", value: a.serial || "" },
+    { key: "purchaseDate", label: "Purchase Date (optional)", type: "date", value: a.purchaseDate || "" },
+    { key: "status", label: "Status", type: "select", options: AST_STATUS, value: a.status || "Working" },
+    { key: "lastServiceDate", label: "Last Service Date (optional)", type: "date", value: a.lastServiceDate || "" },
+    { key: "nextServiceDate", label: "Next Service Due (optional)", type: "date", value: a.nextServiceDate || "" },
+    { key: "notes", label: "Notes", value: a.notes || "" }
+  ], v => {
+    if (!v.name.trim()) { showToast("Asset name is required."); return false; }
+    const rec = id ? a : { id: "AS-" + Date.now() };
+    Object.assign(rec, { name: v.name.trim(), tag: v.tag.trim(), category: v.category, location: v.location.trim(), serial: v.serial.trim(),
+      purchaseDate: v.purchaseDate, status: v.status, lastServiceDate: v.lastServiceDate, nextServiceDate: v.nextServiceDate, notes: v.notes.trim() });
+    if (!id) state.assets.push(rec);
+    commitMgmt(); showToast("Asset saved.");
+  });
+}
+function deleteAsset(id){
+  if (!isManager() || !confirm("Delete this asset from the register?")) return;
+  state.assets = state.assets.filter(x => x.id !== id); commitMgmt();
+}
+function reportAsset(assetId){
+  if (!state.assets.length) { showToast("No assets registered yet. Ask the COO or Admin to add them."); return; }
+  const fields = [];
+  if (!assetId) fields.push({ key: "assetId", label: "Which asset?", type: "select", options: state.assets.map(a => ({ v: a.id, l: a.name + (a.location ? " (" + a.location + ")" : "") })), value: "" });
+  fields.push({ key: "type", label: "What is needed?", type: "select", options: ["Repair", "Service"], value: "Repair" });
+  fields.push({ key: "description", label: "Describe the problem / what is needed", type: "textarea", value: "" });
+  openForm("Report Asset Repair / Service", fields, v => {
+    const a = state.assets.find(x => x.id === (assetId || v.assetId));
+    if (!a || !v.description.trim()) { showToast("Choose the asset and describe the problem."); return false; }
+    state.assetRequests.push({ id: "AR-" + Date.now(), date: todayStr(), assetId: a.id, assetName: a.name, type: v.type,
+      description: v.description.trim(), staffUsername: currentUser.username, staffName: currentUser.fullName,
+      status: "Reported", cost: 0, managerNote: "", resolvedDate: "", expenseId: "" });
+    commitMgmt(); showToast("Report sent to COO & Admin.");
+  });
+}
+function updateAssetReq(id){
+  if (!isManager()) return;
+  const r = state.assetRequests.find(x => x.id === id); if (!r) return;
+  openForm("Update: " + r.assetName + " (" + r.type + ")", [
+    { key: "status", label: "Status", type: "select", options: ["Reported", "In Progress", "Completed", "Dismissed"], value: r.status },
+    { key: "cost", label: "Cost (TZS, optional)", type: "number", step: "any", min: 0, value: r.cost || 0 },
+    { key: "resolvedDate", label: "Completion Date (for Completed)", type: "date", value: r.resolvedDate || todayStr() },
+    { key: "nextServiceDate", label: "Next Service Due (optional, on completion)", type: "date", value: "" },
+    { key: "managerNote", label: "Note", value: r.managerNote || "" },
+    { key: "expense", label: "Record the cost as an Operating Expense", type: "checkbox", value: true }
+  ], v => {
+    const a = state.assets.find(x => x.id === r.assetId);
+    r.status = v.status; r.cost = Math.max(0, Number(v.cost) || 0); r.managerNote = v.managerNote.trim();
+    r.resolvedDate = v.status === "Completed" ? (v.resolvedDate || todayStr()) : "";
+    if (a) {
+      if (v.status === "In Progress") a.status = "Under Service";
+      if (v.status === "Completed") {
+        a.status = "Working"; a.lastServiceDate = r.resolvedDate;
+        if (v.nextServiceDate) a.nextServiceDate = v.nextServiceDate;
+      }
+    }
+    if (v.status === "Completed" && r.cost > 0 && v.expense && !r.expenseId) {
+      const eid = "L-" + Date.now(); r.expenseId = eid;
+      state.ledger.push({ id: eid, date: r.resolvedDate, productId: "GENERAL", productName: "General Operations", type: "EXPENSE",
+        opeStock: 0, addStock: 0, qtySold: 0, closStock: 0, unitPrice: 0, totalSales: 0, paidAmount: 0, creditBalance: 0,
+        paymentMethod: "-", cashPaid: 0, lipaPaid: 0, bank: 0, expDescr: "Asset " + r.type.toLowerCase() + ": " + r.assetName,
+        expAmount: r.cost, balance: -r.cost, customer: "", customerPhone: "",
+        staffUsername: currentUser.username, staffName: currentUser.fullName });
+    }
+    commitMgmt(); showToast("Report updated.");
+  });
+}
+
+// ---- Excel template & bulk import ----
+function renderBulk(){}
+function downloadImportTemplate(){
+  if (typeof XLSX === "undefined") { showToast("Excel library not loaded. Connect to the internet once, then try again."); return; }
+  const wb = XLSX.utils.book_new();
+  const add = (n, rows, w) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = (w || rows[0].map(() => 22)).map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, n); };
+  add("INSTRUCTIONS", [
+    ["THE LORDFATHER GROUP - IMPORT TEMPLATE"],
+    ["1. Fill any sheet(s) you need; empty sheets are ignored. Delete the EXAMPLE rows or leave them (they are ignored)."],
+    ["2. Importing ADDS to existing data. It never deletes anything."],
+    ["3. CUSTOMERS: matched by phone number. New phone = new customer; same phone = name/location updated."],
+    ["4. RAW_MATERIALS: matched by name. Existing item = Quantity is ADDED to current stock. New name = item created."],
+    ["5. PRODUCT_STOCK: matched by product name. Quantity is ADDED as a stock-in entry. Unknown name = new product (price used)."],
+    ["6. ASSETS: matched by Tag (or Name + Serial). Existing assets are skipped, new ones are added."],
+    ["7. Dates must be written as YYYY-MM-DD (e.g. 2027-03-31). Keep phone numbers as text, e.g. 0754123456."]
+  ], [120]);
+  add("CUSTOMERS", [["Customer Name", "Phone Number", "Location", "Notes"], ["EXAMPLE - Mama Juma", "0754123456", "Iringa Town", "Wholesale buyer"]]);
+  add("RAW_MATERIALS", [["Name", "Category", "Unit", "Quantity", "Reorder Level", "Expiry Date", "Supplier", "Notes"],
+    ["EXAMPLE - Rosella Petals", "Raw Material", "kg", 50, 10, "2027-03-31", "Local Farmers", ""]]);
+  add("PRODUCT_STOCK", [["Product Name", "Quantity To Add", "Default Unit Price (only for new products)"], ["EXAMPLE - Tembo (300mL)", 100, 2000]]);
+  add("ASSETS", [["Asset Name", "Tag", "Category", "Location", "Serial Number", "Purchase Date", "Status", "Last Service Date", "Next Service Date", "Notes"],
+    ["EXAMPLE - Bottling Machine", "AST-001", "Machinery", "Production Room", "SN12345", "2025-06-01", "Working", "2026-10-01", "2027-04-01", ""]]);
+  XLSX.writeFile(wb, "LORDFATHER_Import_Template.xlsx");
+  showToast("Template downloaded.");
+}
+function _pick(row, names){
+  const m = {}; Object.keys(row).forEach(k => { m[k.toLowerCase().replace(/[^a-z0-9]/g, "")] = row[k]; });
+  for (const n of names) { const v = m[n]; if (v !== undefined && v !== null && String(v).trim() !== "") return v; }
+  return "";
+}
+function _ymd(v){
+  if (v === "" || v === undefined || v === null) return "";
+  if (v instanceof Date) return localYMD(new Date(v.getTime() + 43200000));
+  if (typeof v === "number" && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  return normDate(String(v).trim());
+}
+const _num = v => Number(String(v).replace(/,/g, "")) || 0;
+
+function runBulkImport(){
+  if (!isManager()) return;
+  if (typeof XLSX === "undefined") { showToast("Excel library not loaded. Connect to the internet once, then try again."); return; }
+  const f = document.getElementById("bulkFile").files[0];
+  if (!f) { showToast("Choose the filled Excel template first."); return; }
+  const rd = new FileReader();
+  rd.onload = e => {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array", cellDates: true });
+      const sheet = n => {
+        const k = wb.SheetNames.find(s => s.trim().toUpperCase() === n); if (!k) return [];
+        return XLSX.utils.sheet_to_json(wb.Sheets[k], { defval: "", raw: true })
+          .filter(r => !String(Object.values(r)[0]).trim().toUpperCase().startsWith("EXAMPLE") && Object.values(r).some(x => String(x).trim() !== ""));
+      };
+      const log = [], now = Date.now(); let seq = 0;
+
+      let add = 0, upd = 0, skip = 0;
+      sheet("CUSTOMERS").forEach(r => {
+        const name = String(_pick(r, ["customername", "name"])).trim(), phone = normPhone(_pick(r, ["phonenumber", "phone"]));
+        if (!name || !phone) { skip++; return; }
+        const had = state.customers.some(c => String(c.phone).replace(/\s+/g, "") === phone.replace(/\s+/g, ""));
+        upsertCustomerRecord(name, phone, String(_pick(r, ["location", "area"])).trim(), String(_pick(r, ["notes"])).trim());
+        had ? upd++ : add++;
+      });
+      log.push(`CUSTOMERS: ${add} added, ${upd} updated, ${skip} skipped (missing name/phone)`);
+
+      add = 0; upd = 0; skip = 0;
+      sheet("RAW_MATERIALS").forEach(r => {
+        const name = String(_pick(r, ["name", "item", "itemname"])).trim(); if (!name) { skip++; return; }
+        const qty = _num(_pick(r, ["quantity", "qty"])), ex = state.rawMaterials.find(m => m.name.toLowerCase() === name.toLowerCase());
+        const exp = _ymd(_pick(r, ["expirydate", "expiry"])), unit = String(_pick(r, ["unit"])).trim(), cat = String(_pick(r, ["category"])).trim();
+        const rl = _pick(r, ["reorderlevel", "alertlevel"]), sup = String(_pick(r, ["supplier"])).trim(), nt = String(_pick(r, ["notes"])).trim();
+        if (ex) {
+          ex.quantity = Number(ex.quantity || 0) + qty;
+          if (exp) ex.expiryDate = exp; if (unit) ex.unit = unit; if (cat) ex.category = cat;
+          if (rl !== "") ex.reorderLevel = _num(rl); if (sup) ex.supplier = sup; if (nt) ex.notes = nt;
+          ex.updatedAt = todayStr(); upd++;
+        } else {
+          state.rawMaterials.push({ id: "RM-" + (now + seq++), name, category: cat || "Raw Material", unit: unit || "pcs", quantity: qty,
+            reorderLevel: _num(rl), expiryDate: exp, supplier: sup, notes: nt, updatedAt: todayStr() }); add++;
+        }
+      });
+      log.push(`RAW MATERIALS: ${add} created, ${upd} existing items stock increased, ${skip} skipped`);
+
+      add = 0; upd = 0; skip = 0;
+      sheet("PRODUCT_STOCK").forEach(r => {
+        const name = String(_pick(r, ["productname", "product", "name"])).trim(), qty = Math.round(_num(_pick(r, ["quantitytoadd", "quantity", "qty"])));
+        if (!name || qty <= 0) { skip++; return; }
+        let prod = state.products.find(p => p.name.toLowerCase() === name.toLowerCase());
+        if (prod) upd++; else {
+          prod = { id: "p-" + (now + seq++), name, defaultPrice: _num(_pick(r, ["defaultunitpriceonlyfornewproducts", "defaultunitprice", "price", "unitprice"])), stock: 0 };
+          state.products.push(prod); add++;
+        }
+        const ope = prod.stock; prod.stock = ope + qty;
+        state.ledger.push({ id: "L-" + (now + seq++), date: todayStr(), productId: prod.id, productName: prod.name, type: "STOCK_IN",
+          opeStock: ope, addStock: qty, qtySold: 0, closStock: prod.stock, unitPrice: prod.defaultPrice, totalSales: 0, paidAmount: 0,
+          creditBalance: 0, paymentMethod: "-", cashPaid: 0, lipaPaid: 0, bank: 0, expDescr: "", expAmount: 0, balance: 0,
+          customer: "Excel Import", customerPhone: "", staffUsername: currentUser.username, staffName: currentUser.fullName });
+      });
+      log.push(`PRODUCT STOCK: ${upd} existing products topped up, ${add} new products created, ${skip} skipped`);
+
+      add = 0; skip = 0; let dup = 0;
+      sheet("ASSETS").forEach(r => {
+        const name = String(_pick(r, ["assetname", "name"])).trim(); if (!name) { skip++; return; }
+        const tag = String(_pick(r, ["tag", "assettag", "code"])).trim(), serial = String(_pick(r, ["serialnumber", "serial"])).trim();
+        const ex = state.assets.some(a => tag ? String(a.tag).toLowerCase() === tag.toLowerCase() : (a.name.toLowerCase() === name.toLowerCase() && String(a.serial || "") === serial));
+        if (ex) { dup++; return; }
+        const st = String(_pick(r, ["status"])).trim();
+        state.assets.push({ id: "AS-" + (now + seq++), name, tag, category: String(_pick(r, ["category"])).trim() || "Equipment",
+          location: String(_pick(r, ["location"])).trim(), serial, purchaseDate: _ymd(_pick(r, ["purchasedate"])),
+          status: AST_STATUS.includes(st) ? st : "Working", lastServiceDate: _ymd(_pick(r, ["lastservicedate"])),
+          nextServiceDate: _ymd(_pick(r, ["nextservicedate"])), notes: String(_pick(r, ["notes"])).trim() }); add++;
+      });
+      log.push(`ASSETS: ${add} added, ${dup} already existed (skipped), ${skip} skipped`);
+
+      saveState(); pushFullSnapshotToSheets(false);
+      populateProductDropdowns(); populateCustomerDropdown(); renderSidebarMenu();
+      document.getElementById("bulkResult").textContent = "Import complete (" + new Date().toLocaleString() + ")\n\n" + log.join("\n");
+      showToast("Import complete - data added and syncing.");
+    } catch (err) {
+      document.getElementById("bulkResult").textContent = "Import failed: " + err.message + "\nMake sure you used the downloaded template.";
+      showToast("Import failed. Use the downloaded template.");
+    }
+  };
+  rd.readAsArrayBuffer(f);
 }
 </script>
 </body>
